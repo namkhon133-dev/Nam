@@ -1,14 +1,25 @@
 -- ============================================================
 -- Outer Loader + QoS/Stealth -> nạp code gốc chạy sau
+-- + Log Panel góc dưới phải
 -- ============================================================
-if _G.NetLoaderActive then return end
+
+-- FIX: reset cờ nếu kẹt từ lần chạy trước
+if _G.NetLoaderActive then
+    pcall(function()
+        if _G.NetBridge and _G.NetBridge.Destroy then
+            _G.NetBridge:Destroy()
+        end
+    end)
+    _G.NetLoaderActive = nil
+    _G.NetBridge = nil
+end
 _G.NetLoaderActive = true
 
 local CFG = {
     -- ĐIỀN LINK RAW FILE CODE GỐC VÀO ĐÂY
     OriginalURLs = {
         "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/3b1d9ee19176443d02e2b8297597164b11ac7052/core.lua",
-        "https://cdn.jsdelivr.net/gh/USER/REPO@main/VzNamHub_1File.lua",
+        "https://raw.githubusercontent.com/TENBAN/TENREPO/refs/heads/main/VzNamHub_1File.lua",
     },
     RetryPerURL = 2,
     RetryDelay  = 2,
@@ -18,38 +29,187 @@ local CFG = {
 
     -- Lớp ngoài
     Enabled        = true,
-    Verbose        = false,
+    Verbose        = true,
     BlockKick      = true,
     LimitFire      = true,
     FirePerSecond  = 25,
     Burst          = 40,
     LimitInvoke    = false,
     WaitJitter     = 0.15,
-    IdleGuard      = false, -- code gốc đã có Anti-AFK
+    IdleGuard      = false,
     SessionGuard   = true,
     SessionMinutes = 90,
     BreakMinutes   = 5,
 
-    -- Nhận diện UI code gốc để dọn hook khi user xoá hẳn menu
+    -- Nhận diện UI code gốc
     UIKey           = "vznam",
-    UIStatusKey     = "_CoreUI", -- code gốc nên gán _G._CoreUI = gui chính
+    UIStatusKey     = "_CoreUI",
     UITimeout       = 8,
     MonitorInterval = 1,
 }
-
-local function log(lv, ...)
-    if not CFG.Verbose and lv > 1 then return end
-    print("[Outer]", ...)
-end
 
 local Players     = game:GetService("Players")
 local StarterGui  = game:GetService("StarterGui")
 local LocalPlayer = Players.LocalPlayer
 
-local function notify(t, x, d)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", { Title = t, Text = x, Duration = d or 8 })
+-- ================= LOG PANEL (góc dưới phải) =================
+local LogPanel = (function()
+    local pg = LocalPlayer:WaitForChild("PlayerGui")
+    local old = pg:FindFirstChild("__OuterLog")
+    if old then old:Destroy() end
+
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "__OuterLog"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 999999
+    gui.Parent = pg
+
+    local frame = Instance.new("Frame")
+    frame.Name = "Panel"
+    frame.AnchorPoint = Vector2.new(1, 1)
+    frame.Position = UDim2.new(1, -12, 1, -12)
+    frame.Size = UDim2.new(0, 380, 0, 220)
+    frame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+    frame.BackgroundTransparency = 0.15
+    frame.BorderSizePixel = 0
+    frame.Parent = gui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(60, 60, 60)
+    stroke.Thickness = 1
+    stroke.Parent = frame
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -34, 0, 24)
+    title.Position = UDim2.new(0, 6, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Text = "Outer Log"
+    title.TextColor3 = Color3.fromRGB(120, 200, 255)
+    title.TextSize = 14
+    title.Font = Enum.Font.GothamBold
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = frame
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 22, 0, 22)
+    closeBtn.Position = UDim2.new(1, -26, 0, 5)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(80, 30, 30)
+    closeBtn.Text = "×"
+    closeBtn.TextColor3 = Color3.fromRGB(255, 120, 120)
+    closeBtn.TextSize = 16
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.AutoButtonColor = false
+    closeBtn.BorderSizePixel = 0
+    closeBtn.Parent = frame
+
+    local cc = Instance.new("UICorner")
+    cc.CornerRadius = UDim.new(0, 4)
+    cc.Parent = closeBtn
+
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -12, 1, -34)
+    scroll.Position = UDim2.new(0, 6, 0, 30)
+    scroll.BackgroundTransparency = 1
+    scroll.BorderSizePixel = 0
+    scroll.ScrollBarThickness = 4
+    scroll.ScrollBarImageColor3 = Color3.fromRGB(100, 100, 100)
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+    scroll.Parent = frame
+
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.Padding = UDim.new(0, 2)
+    layout.Parent = scroll
+
+    local lines = {}
+    local lineObjs = {}
+    local MAX_LINES = 60
+
+    local function trimOld()
+        while #lines > MAX_LINES do
+            local lbl = table.remove(lineObjs, 1)
+            table.remove(lines, 1)
+            if lbl then lbl:Destroy() end
+        end
+    end
+
+    local function addLine(msg, color)
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -4, 0, 16)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = tostring(msg)
+        lbl.TextColor3 = color or Color3.fromRGB(220, 220, 220)
+        lbl.TextSize = 12
+        lbl.Font = Enum.Font.Code
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.TextYAlignment = Enum.TextYAlignment.Top
+        lbl.TextWrapped = false
+        lbl.LayoutOrder = #lines + 1
+        lbl.Parent = scroll
+
+        table.insert(lines, tostring(msg))
+        table.insert(lineObjs, lbl)
+        trimOld()
+
+        task.defer(function()
+            pcall(function()
+                scroll.CanvasPosition = Vector2.new(0, scroll.AbsoluteCanvasSize.Y)
+            end)
+        end)
+    end
+
+    local function clear()
+        for _, l in ipairs(lineObjs) do l:Destroy() end
+        lines = {}
+        lineObjs = {}
+    end
+
+    closeBtn.MouseButton1Click:Connect(function()
+        frame.Visible = false
     end)
+
+    return {
+        gui      = gui,
+        frame    = frame,
+        addLine  = addLine,
+        clear    = clear,
+        destroy  = function() gui:Destroy() end,
+    }
+end)()
+
+-- lv: 1=lỗi(đỏ), 2=info(trắng), 3=OK(xanh), 4=cảnh báo(vàng)
+local function log(lv, ...)
+    local parts = {}
+    for i = 1, select("#", ...) do
+        parts[i] = tostring(select(i, ...))
+    end
+    local msg = table.concat(parts, " ")
+
+    pcall(warn, "[Outer]", msg)
+
+    local color
+    if lv == 1 then
+        color = Color3.fromRGB(255, 120, 120)
+    elseif lv == 3 then
+        color = Color3.fromRGB(120, 255, 140)
+    elseif lv == 4 then
+        color = Color3.fromRGB(255, 220, 100)
+    else
+        color = Color3.fromRGB(220, 220, 220)
+    end
+
+    LogPanel.addLine("[ " .. os.date("%H:%M:%S") .. " ] " .. msg, color)
+end
+
+local function notify(t, x, d)
+    log(4, tostring(t) .. ": " .. tostring(x))
 end
 
 -- ================= HTTP =================
@@ -165,7 +325,6 @@ function QoS:hookNamecall()
             local m = gnm()
             if m == "Kick" and ref.cfg.BlockKick then
                 ref.stats.blocked = ref.stats.blocked + 1
-                log(2, "blocked kick")
                 return nil
             end
             if m == "FireServer" then
@@ -192,16 +351,20 @@ function QoS:hookWait()
     if self.hooks.wait then return end
     local old = task.wait
     local ref = self
-    task.wait = function(t)
-        if ref.cfg.Enabled then
-            local j = ref.cfg.WaitJitter
-            if type(t) == "number" and t > 0 and j > 0 then
-                t = t * (1 - j + math.random() * (2 * j))
+    local ok = pcall(function()
+        task.wait = function(t)
+            if ref.cfg.Enabled then
+                local j = ref.cfg.WaitJitter
+                if type(t) == "number" and t > 0 and j > 0 then
+                    t = t * (1 - j + math.random() * (2 * j))
+                end
             end
+            return old(t)
         end
-        return old(t)
+    end)
+    if ok then
+        self.hooks.wait = { old = old }
     end
-    self.hooks.wait = { old = old }
 end
 
 function QoS:hookIdle()
@@ -339,6 +502,7 @@ local function fetchOriginal()
             log(2, "fetch", url, attempt)
             local code = httpGet(url)
             if code and #code >= CFG.MinSize then
+                log(3, "fetch OK", #code, "bytes")
                 return code, url
             end
             task.wait(delay)
@@ -354,27 +518,27 @@ _G.NetBridge = NetBridge
 local function loadOriginalOnce()
     local code, src = fetchOriginal()
     if not code then
-        log(1, "mạng lỗi, dùng cache")
+        log(4, "mạng lỗi, dùng cache")
         code = loadCache()
         if code then src = "cache" end
     end
     if not code then
-        notify("Lỗi tải", "Không tải được code gốc", 8)
+        log(1, "Không tải được code gốc — kiểm tra URL")
         return false
     end
     if src ~= "cache" then saveCache(code) end
 
     local fn, err = (loadstring or load)(code, "original")
     if not fn then
-        warn("[Outer] compile error:", err)
+        log(1, "compile error: " .. tostring(err))
         return false
     end
     local ok, rerr = pcall(fn)
     if not ok then
-        warn("[Outer] runtime error:", rerr)
+        log(1, "runtime error: " .. tostring(rerr))
         return false
     end
-    log(2, "đã chạy code gốc từ", src)
+    log(3, "đã chạy code gốc từ", src)
     return true
 end
 
@@ -411,23 +575,29 @@ end
 task.spawn(function()
     task.wait(1)
 
-    -- 1) Lớp ngoài đã bật trong newQoS() trước khi code gốc chạy
+    log(2, "bắt đầu nạp code gốc")
+
     local ok = loadOriginalOnce()
     if not ok then
-        for _ = 1, 2 do
+        for i = 1, 2 do
             task.wait(5)
-            if loadOriginalOnce() then ok = true break end
+            if loadOriginalOnce() then
+                ok = true
+                break
+            end
         end
-        if not ok then return end
+        if not ok then
+            log(1, "không nạp được code gốc sau 3 lần thử")
+            return
+        end
     end
 
-    -- 2) Chờ UI xuất hiện
     if not waitUI(CFG.UITimeout) then
-        log(2, "không thấy UI, vẫn giữ hook chạy")
+        log(4, "không detect được UI — giữ NetBridge, không monitor")
+        return
     end
 
-    -- 3) Theo dõi: nếu user xoá hẳn UI thì dọn hook
-    --    KHÔNG reload code gốc khi nhân vật chết
+    log(3, "UI OK, bắt đầu monitor")
     local miss = 0
     while task.wait(CFG.MonitorInterval) do
         if hasUI() then
