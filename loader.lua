@@ -19,7 +19,6 @@ local CFG = {
     -- ĐIỀN LINK RAW FILE CODE GỐC VÀO ĐÂY
     OriginalURLs = {
         "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/3b1d9ee19176443d02e2b8297597164b11ac7052/core.lua",
-        "https://raw.githubusercontent.com/TENBAN/TENREPO/refs/heads/main/VzNamHub_1File.lua",
     },
     RetryPerURL = 2,
     RetryDelay  = 2,
