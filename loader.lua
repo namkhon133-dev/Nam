@@ -1,10 +1,9 @@
 -- ============================================================
--- OUTER LOADER FULL (FIXED - NO LOG PANEL)
+-- OUTER LOADER (FULL - SILENT, 1 RAW LINK)
 -- ============================================================
 
-local Players    = game:GetService("Players")
-local LP         = Players.LocalPlayer
-local StarterGui = game:GetService("StarterGui")
+local Players = game:GetService("Players")
+local LP      = Players.LocalPlayer
 
 -- Reset sạch lần chạy trước
 pcall(function()
@@ -17,7 +16,6 @@ _G.NetLoaderActive = true
 
 local CFG = {
     OriginalURLs = {
-        "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/3b1d9ee19176443d02e2b8297597164b11ac7052/core.lua",
         "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/core.lua",
     },
     RetryPerURL   = 2,
@@ -27,7 +25,6 @@ local CFG = {
     CacheEnable   = true,
 
     Enabled        = true,
-    Verbose        = true,
     BlockKick      = true,
     LimitFire      = true,
     FirePerSecond  = 25,
@@ -38,35 +35,7 @@ local CFG = {
     SessionGuard   = true,
     SessionMinutes = 90,
     BreakMinutes   = 5,
-
-    UIKey       = "vznam",
-    UIStatusKey = "_CoreUI",
 }
-
--- ================= NOTIFY =================
-local function notify(t, x, d)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = tostring(t),
-            Text = tostring(x),
-            Duration = d or 8,
-        })
-    end)
-end
-
-local function log(lv, ...)
-    local parts = {}
-    for i = 1, select("#", ...) do
-        parts[i] = tostring(select(i, ...))
-    end
-    local msg = table.concat(parts, " ")
-    pcall(warn, "[Outer]", msg)
-    if lv == 1 or lv == 3 then
-        notify("Outer", msg, 5)
-    end
-end
-
-log(2, "OUTER START")
 
 -- ================= HTTP =================
 local function looksLikeErrorPage(s)
@@ -91,8 +60,6 @@ local function httpGet(url)
                     if not looksLikeErrorPage(body) then
                         return body, "request"
                     end
-                else
-                    log(4, "request status " .. tostring(status))
                 end
             end
         end
@@ -145,7 +112,6 @@ local function newQoS(noHook)
     local self = setmetatable({}, QoS)
     self.cfg = {
         Enabled        = CFG.Enabled,
-        Verbose        = CFG.Verbose,
         BlockKick      = CFG.BlockKick,
         LimitFire      = CFG.LimitFire,
         FirePerSecond  = CFG.FirePerSecond,
@@ -175,7 +141,6 @@ local function newQoS(noHook)
     return self
 end
 
--- Dùng trực tiếp instance remote làm key, tránh trùng tên
 function QoS:allow(remote)
     if not self.cfg.LimitFire then return true end
     local now = tick()
@@ -266,7 +231,7 @@ function QoS:hookNamecall()
             end)
         end)
         if ok1 then installOk = true end
-        pcall(function() ro(mt, true) end) -- luôn cố khóa lại metatable
+        pcall(function() ro(mt, true) end)
     end)
 
     if installOk then
@@ -317,7 +282,6 @@ function QoS:sessionLoop()
             if ref.cfg.Enabled and ref.cfg.SessionGuard then
                 local lim = ref.cfg.SessionMinutes * 60
                 if lim > 0 and (tick() - ref.stats.start) >= lim then
-                    notify("Thong bao", "Tam nghi " .. ref.cfg.BreakMinutes .. " phut", 8)
                     if type(ref.cfg.BreakCallback) == "function" then pcall(ref.cfg.BreakCallback) end
                     task.wait(ref.cfg.BreakMinutes * 60)
                     ref.stats.start = tick()
@@ -328,20 +292,13 @@ function QoS:sessionLoop()
     end)
 end
 
--- Cài hooks mà không động vào trạng thái Enabled
 function QoS:InstallHooks()
     if self.dead or self.ready then return end
-    local okNC = false
-    pcall(function() okNC = self:hookNamecall() end)
+    pcall(function() self:hookNamecall() end)
     pcall(function() self:hookWait() end)
     pcall(function() self:hookIdle() end)
     pcall(function() self:sessionLoop() end)
     self.ready = true
-    if okNC then
-        log(3, "QoS hooks da bat")
-    else
-        log(4, "QoS hook namecall khong ho tro (van chay SafeFire/Toggle)")
-    end
 end
 
 function QoS:Enable()
@@ -441,17 +398,14 @@ end
 -- Tạo NetBridge trước để core bind được, chưa hook vội
 local NetBridge = newQoS(true)
 _G.NetBridge = NetBridge
-log(2, "NetBridge da tao")
 
 -- ================= TẢI VÀ CHẠY CORE =================
 local function fetchOriginal()
     for _, url in ipairs(CFG.OriginalURLs) do
         local delay = CFG.RetryDelay
         for attempt = 1, CFG.RetryPerURL do
-            log(2, "fetch lan " .. attempt .. " ..." .. url:sub(-35))
-            local code, via = httpGet(url)
+            local code = httpGet(url)
             if code and #code >= CFG.MinSize then
-                log(3, "tai OK " .. #code .. " bytes (" .. tostring(via) .. ")")
                 return code, url
             end
             task.wait(delay)
@@ -464,28 +418,22 @@ end
 local function loadOriginalOnce()
     local code, src = fetchOriginal()
     if not code then
-        log(4, "mang loi, dung cache")
         code = loadCache()
         if code then src = "cache" end
     end
     if not code then
-        log(1, "Khong tai duoc core.lua")
         return false
     end
     if src ~= "cache" then saveCache(code) end
 
     local fn, err = loadstring(code, "core.lua")
     if not fn then
-        log(1, "loadstring loi: " .. tostring(err))
         return false
     end
-    log(2, "loadstring OK, dang chay core...")
     local ok, rerr = pcall(fn)
     if not ok then
-        log(1, "core runtime loi: " .. tostring(rerr))
         return false
     end
-    log(3, "CORE.LUA CHAY THANH CONG")
     return true
 end
 
@@ -498,7 +446,6 @@ end
 -- ================= MAIN =================
 task.spawn(function()
     task.wait(0.5)
-    log(2, "bat dau nap core.lua")
 
     local ok = loadOriginalOnce()
     if not ok then
@@ -506,14 +453,10 @@ task.spawn(function()
         ok = loadOriginalOnce()
     end
     if not ok then
-        log(1, "THAT BAI: khong nap duoc core.lua")
         return
     end
 
-    notify("Outer Loader", "Core da chay! Bam logo goc duoi trai hoac Ctrl de mo UI", 10)
-
     task.wait(0.5)
-    -- Chỉ cài hooks, không ép cfg.Enabled = true để tránh ghi đè trạng thái nút OFF
     if not NetBridge.dead then
         pcall(function() NetBridge:InstallHooks() end)
     end
