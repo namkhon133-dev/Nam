@@ -16,7 +16,7 @@ _G.NetLoaderActive = true
 
 local CFG = {
     OriginalURLs = {
-        "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/core.lua",
+        "https://gist.githubusercontent.com/namkhon133-dev/2175211e3acb93dbaa7129fda6ae96d1/raw/2147a3ac60fb19a13c05ff691d9b0fdf1d3784a0/core.lua",
     },
     RetryPerURL   = 2,
     RetryDelay    = 2,
