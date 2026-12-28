@@ -7,7 +7,7 @@ _G.NetLoaderActive = true
 local CFG = {
     -- ĐIỀN LINK RAW FILE CODE GỐC VÀO ĐÂY
     OriginalURLs = {
-        "https://raw.githubusercontent.com/USER/REPO/refs/heads/main/VzNamHub_1File.lua",
+        "https://gist.githubusercontent.com/namkhon133-dev/0c6bc4c725bc7aa25ad5a1b344543ea1/raw/3b1d9ee19176443d02e2b8297597164b11ac7052/core.lua",
         "https://cdn.jsdelivr.net/gh/USER/REPO@main/VzNamHub_1File.lua",
     },
     RetryPerURL = 2,
